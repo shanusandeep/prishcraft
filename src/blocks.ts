@@ -50,7 +50,7 @@ export const BLOCKS: BlockDef[] = [
   { id: 4, name: 'Sun Sand', tiles: t(4), bucket: 'opaque', solid: true, color: 0xf6e3a8 },
   { id: 5, name: 'Sea Sparkle', tiles: t(5), bucket: 'glass', solid: false, color: 0x7fd4f0 },
   { id: 6, name: 'Timber', tiles: { top: 7, side: 6, bottom: 7 }, bucket: 'opaque', solid: true, color: 0xc09368 },
-  { id: 7, name: 'Leafy Puff', tiles: t(8), bucket: 'opaque', solid: true, color: 0x8fdc8a },
+  { id: 7, name: 'Leafy Puff', tiles: t(8), bucket: 'cutout', solid: true, color: 0x4f8a37 },
   { id: 8, name: 'Dream Crystal', tiles: t(9), bucket: 'glass', solid: true, color: 0xf0a6e8 },
   { id: 9, name: 'Star Lantern', tiles: t(10), bucket: 'glow', solid: true, color: 0xffe27a },
   { id: 10, name: 'Blossom', tiles: t(11), bucket: 'opaque', solid: true, color: 0xf8c8dc },
@@ -92,7 +92,19 @@ export const BLOCKS: BlockDef[] = [
   // shadow-touched ores: seeded into old stone after the final boss falls
   { id: 44, name: 'Void Crystal', tiles: t(47), bucket: 'opaque', solid: true, hard: true, color: 0x3a2a52 },
   { id: 45, name: 'Moon Silver', tiles: t(48), bucket: 'glow', solid: true, hard: true, color: 0xd9e4f0 },
+  // wild nature: flower meadows, ferns in the shade, mushrooms under trees
+  { id: 46, name: 'Poppy', tiles: t(49), bucket: 'cutout', solid: false, shape: 'cross', color: 0xd8402c },
+  { id: 47, name: 'Daisy', tiles: t(50), bucket: 'cutout', solid: false, shape: 'cross', color: 0xf6f3ea },
+  { id: 48, name: 'Bluebell', tiles: t(51), bucket: 'cutout', solid: false, shape: 'cross', color: 0x6a74d0 },
+  { id: 49, name: 'Fern', tiles: t(52), bucket: 'cutout', solid: false, shape: 'cross', color: 0x4b8a37 },
+  { id: 50, name: 'Mushroom', tiles: t(53), bucket: 'cutout', solid: false, shape: 'cross', color: 0xc8352a },
 ];
+
+export const POPPY = 46;
+export const DAISY = 47;
+export const BLUEBELL = 48;
+export const FERN = 49;
+export const MUSHROOM = 50;
 
 export const VOIDCRYSTAL = 44;
 export const MOONSILVER = 45;
@@ -120,6 +132,7 @@ export const PLACEABLE = [
   11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
   21, 22, 23, 24, 25, 26, 27, 28, 29,
   31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 42, 43, 44, 45,
+  46, 47, 48, 49, 50,
 ];
 
 export const isSolid = (id: number): boolean => BLOCKS[id]?.solid ?? false;

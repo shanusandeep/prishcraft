@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export const TILE = 16;
-export const TILE_COUNT = 49;
+export const TILE_COUNT = 54;
 
 // Atlas tile layout:
 // 0 meadow-top  1 meadow-side  2 earth  3 pebble  4 sand  5 water
@@ -21,6 +21,23 @@ export interface Atlas {
   uv(tile: number): { u0: number; v0: number; u1: number; v1: number };
   /** small pixelated icon of a tile as a data URL (for the hotbar) */
   icon(tile: number, size: number): string;
+  /** gently ripple the water tile (call every frame) */
+  animate(time: number): void;
+}
+
+/** Tile 5: deep teal water with soft moving light ripples. */
+function drawWater(ctx: CanvasRenderingContext2D, time: number): void {
+  const X = TILE * 5;
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const a = Math.sin((x + time * 2.2) * 0.8 + Math.sin((y + time) * 0.6) * 1.5);
+      const b = Math.sin((y - time * 1.6) * 0.7 + x * 0.35);
+      const v = (a + b) * 0.5; // -1..1
+      const r = Math.round(52 + v * 10), g = Math.round(128 + v * 14), bl = Math.round(158 + v * 14);
+      ctx.fillStyle = v > 0.82 ? '#9fd6e6' : `rgb(${r},${g},${bl})`;
+      ctx.fillRect(X + x, y, 1, 1);
+    }
+  }
 }
 
 export function createAtlas(): Atlas {
@@ -42,59 +59,76 @@ export function createAtlas(): Atlas {
     for (let i = 0; i < n; i++) px(tile, rnd(TILE), rnd(TILE), colors[rnd(colors.length)]);
   };
 
-  // 0: meadow top — soft green with light/dark grass and tiny flowers
-  fill(0, '#82d97f');
-  speckle(0, ['#9ae896', '#6cc46c', '#8fe28b'], 50);
-  speckle(0, ['#fff6fb', '#ffd9ec'], 4);
+  // every pixel picks from a palette — reads as natural texture, not flat color
+  const noiseFill = (tile: number, colors: string[]) => {
+    for (let x = 0; x < TILE; x++) for (let y = 0; y < TILE; y++) px(tile, x, y, colors[rnd(colors.length)]);
+  };
+  const GRASS = ['#67964b', '#6f9d50', '#77a556', '#608d46', '#7fac5c', '#6a994d'];
+  const SOIL = ['#86603f', '#7d5839', '#916a47', '#76523a', '#8a6443'];
 
-  // 1: meadow side — earth with a grassy fringe
-  fill(1, '#b98a64');
-  speckle(1, ['#a87a55', '#c79a74'], 30);
-  ctx.fillStyle = '#82d97f';
-  ctx.fillRect(TILE * 1, 0, TILE, 4);
-  for (let x = 0; x < TILE; x++) if (Math.random() < 0.55) px(1, x, 4, '#76cc74');
+  // 0: meadow top — living grass with darker blade shadows
+  noiseFill(0, GRASS);
+  speckle(0, ['#4c8233', '#4f8736'], 14);
+  speckle(0, ['#8cc260'], 6);
 
-  // 2: earth
-  fill(2, '#b98a64');
-  speckle(2, ['#a87a55', '#c79a74', '#9c7050'], 45);
-
-  // 3: pebble stone
-  fill(3, '#b9bcc9');
-  speckle(3, ['#a8abba', '#c9ccd9', '#9da0b0'], 45);
-
-  // 4: sun sand
-  fill(4, '#f6e3a8');
-  speckle(4, ['#efd896', '#fdeebc', '#e8d28f'], 40);
-
-  // 5: sea sparkle — blue with light wave streaks
-  fill(5, '#7fd4f0');
-  for (let i = 0; i < 6; i++) {
-    const y = rnd(TILE);
-    const x = rnd(10);
-    ctx.fillStyle = i % 2 ? '#a5e4f7' : '#92dcf4';
-    ctx.fillRect(TILE * 5 + x, y, 3 + rnd(4), 1);
-  }
-  speckle(5, ['#ffffff'], 3);
-
-  // 6: timber side — vertical grain
+  // 1: meadow side — soil under a ragged grass lip
+  noiseFill(1, SOIL);
+  speckle(1, ['#a3805f', '#65462f'], 10);
   for (let x = 0; x < TILE; x++) {
-    const shade = x % 4 === 0 ? '#a87c52' : x % 4 === 2 ? '#c89c70' : '#c09368';
-    ctx.fillStyle = shade;
-    ctx.fillRect(TILE * 6 + x, 0, 1, TILE);
-  }
-  speckle(6, ['#96703f'], 8);
-
-  // 7: timber top — rings
-  fill(7, '#d2a878');
-  ctx.strokeStyle = '#b98a5a';
-  for (let r = 2; r < 8; r += 2) {
-    ctx.strokeRect(TILE * 7 + 8 - r + 0.5, 8 - r + 0.5, r * 2 - 1, r * 2 - 1);
+    const depth = 2 + rnd(3) + (rnd(4) === 0 ? 2 : 0);
+    for (let y = 0; y < depth; y++) px(1, x, y, GRASS[rnd(GRASS.length)]);
   }
 
-  // 8: leafy puff — green with flowers
-  fill(8, '#8fdc8a');
-  speckle(8, ['#6fbf6e', '#aef0a8', '#7ecf7b'], 45);
-  speckle(8, ['#ffd9ec', '#fff6fb'], 4);
+  // 2: earth — loamy soil with little stones
+  noiseFill(2, SOIL);
+  speckle(2, ['#a68466', '#9a7b60'], 8);
+  speckle(2, ['#5f4430'], 12);
+
+  // 3: pebble stone — cool gray with cracks
+  noiseFill(3, ['#8e9094', '#86888c', '#979a9e', '#7f8185', '#9a9c9f']);
+  ctx.fillStyle = '#6c6e72';
+  for (let i = 0; i < 4; i++) {
+    let cx = rnd(TILE), cy = rnd(TILE);
+    for (let k = 0; k < 5; k++) {
+      ctx.fillRect(TILE * 3 + cx, cy, 1, 1);
+      cx = Math.max(0, Math.min(15, cx + rnd(3) - 1));
+      cy = Math.max(0, Math.min(15, cy + 1));
+    }
+  }
+  speckle(3, ['#adb0b3'], 8);
+
+  // 4: sun sand — warm fine grains
+  noiseFill(4, ['#e4cf9c', '#dcc592', '#ead6a6', '#d6be8a', '#e8d3a0']);
+  speckle(4, ['#c9ad78', '#f2e2b8'], 10);
+
+  // 5: water — drawn (and re-drawn each moment) by drawWater below
+
+  // 6: timber side — furrowed bark
+  for (let x = 0; x < TILE; x++) {
+    const groove = x % 4 === 0 || (x % 7 === 3);
+    for (let y = 0; y < TILE; y++) {
+      const base = groove ? ['#4e3826', '#563e2a'] : ['#6e5238', '#765a3e', '#684c34', '#7d6044'];
+      px(6, x, y, base[rnd(base.length)]);
+    }
+  }
+  speckle(6, ['#8a6c4c'], 8);
+
+  // 7: timber top — growth rings inside a bark rim
+  fill(7, '#b8925f');
+  ctx.strokeStyle = '#9c7748';
+  for (let r = 2; r < 7; r += 2) ctx.strokeRect(TILE * 7 + 8 - r + 0.5, 8 - r + 0.5, r * 2 - 1, r * 2 - 1);
+  ctx.strokeStyle = '#5a4230';
+  ctx.strokeRect(TILE * 7 + 0.5, 0.5, TILE - 1, TILE - 1);
+  speckle(7, ['#c9a470', '#a7834f'], 10);
+
+  // 8: leaves — layered greens with gaps the light shines through
+  for (let x = 0; x < TILE; x++) {
+    for (let y = 0; y < TILE; y++) {
+      if (rnd(100) < 18) continue; // a little hole — stays transparent
+      px(8, x, y, ['#538c3e', '#5f9945', '#6aa44e', '#4d823a', '#76ae57', '#5a9343'][rnd(6)]);
+    }
+  }
+  speckle(8, ['#8cc462', '#3c702b'], 10);
 
   // 9: dream crystal — pink with diagonal facets
   for (let x = 0; x < TILE; x++) {
@@ -153,24 +187,26 @@ export function createAtlas(): Atlas {
     }
   }
 
-  // 16: grass tuft — thin blades on a transparent background
-  for (let b = 0; b < 7; b++) {
+  // 16: grass tuft — a clump of natural blades with lighter tips
+  for (let b = 0; b < 12; b++) {
     const x = 1 + rnd(14);
-    const height = 5 + rnd(8);
-    const color = ['#5fae5f', '#7ed87e', '#98e898'][rnd(3)];
+    const height = 6 + rnd(9);
+    const lean = rnd(3) - 1;
     for (let y = 0; y < height; y++) {
-      const lean = y > height - 3 ? (b % 2 === 0 ? 1 : -1) : 0;
-      px(16, Math.max(0, Math.min(15, x + lean)), 15 - y, color);
+      const tip = y > height - 4;
+      const color = tip ? ['#9ccc6c', '#aad678'][rnd(2)] : ['#669f45', '#72aa4c', '#7db354'][rnd(3)];
+      const dx = tip ? lean : y > height / 2 && lean ? Math.round(lean * 0.5) : 0;
+      px(16, Math.max(0, Math.min(15, x + dx)), 15 - y, color);
     }
   }
 
-  // 17: willow strands — hanging vines with little leaves, transparent bg
-  for (const x of [2, 6, 10, 14]) {
-    const len = 12 + rnd(4);
-    for (let y = 0; y < len; y++) px(17, x, y, '#6fbf6e');
-    for (let y = 2; y < len; y += 3) {
-      px(17, Math.max(0, x - 1), y, '#8fdc8a');
-      px(17, Math.min(15, x + 1), y + 1, '#8fdc8a');
+  // 17: willow strands — long drooping fronds
+  for (const x of [1, 4, 7, 10, 13]) {
+    const len = 11 + rnd(5);
+    for (let y = 0; y < len; y++) px(17, x, y, ['#4f8a35', '#5f9a3e'][rnd(2)]);
+    for (let y = 1; y < len; y += 2) {
+      px(17, Math.max(0, x - 1), y, '#6eaa4a');
+      px(17, Math.min(15, x + 1), y + 1, '#7ab552');
     }
   }
 
@@ -193,9 +229,9 @@ export function createAtlas(): Atlas {
   ctx.fillStyle = '#6b4a2f';
   ctx.fillRect(TILE * 19 + 7, 0, 2, 2); // stem nub
 
-  // 20: bush — dense dark leaves
-  fill(20, '#5f9e54');
-  speckle(20, ['#4f8a45', '#73b566', '#456f3d', '#86c878'], 60);
+  // 20: bush — dense dark foliage
+  noiseFill(20, ['#3c6e2c', '#477c33', '#36632a', '#528a3a', '#40752f']);
+  speckle(20, ['#6a9e48', '#2d5422'], 14);
 
   // 21: snow — soft white sparkle
   fill(21, '#f4f8ff');
@@ -435,6 +471,56 @@ export function createAtlas(): Atlas {
   ctx.stroke();
   speckle(48, ['#ffffff'], 6);
 
+  // 49: poppy — red petals on a slim stem
+  const stem = (tile: number, x: number, top: number) => {
+    for (let y = top; y < TILE; y++) px(tile, x, y, '#6aa246');
+    px(tile, x - 1, 12, '#7cb354');
+    px(tile, x + 1, 10, '#7cb354');
+  };
+  const flower = (tile: number, cx: number, cy: number, petal: string, middle: string) => {
+    for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0], [0, 1], [-1, -1], [1, -1]] as const) px(tile, cx + dx, cy + dy, petal);
+    px(tile, cx, cy, middle);
+  };
+  stem(49, 5, 7); flower(49, 5, 6, '#d8402c', '#2a1a14');
+  stem(49, 11, 9); flower(49, 11, 8, '#e45236', '#2a1a14');
+  // 50: daisy — white petals, sunny middles
+  stem(50, 4, 8); flower(50, 4, 7, '#f6f3ea', '#f2c230');
+  stem(50, 10, 6); flower(50, 10, 5, '#ffffff', '#f2c230');
+  stem(50, 13, 10); flower(50, 13, 9, '#f0ede2', '#e8b52a');
+  // 51: bluebell — nodding violet-blue bells
+  for (const [x, top] of [[5, 4], [11, 6]] as const) {
+    for (let y = top; y < TILE; y++) px(51, x, y, '#6aa246');
+    for (let k = 0; k < 3; k++) {
+      px(51, x + 1, top + 1 + k * 3, '#8f9af0');
+      px(51, x + 2, top + 2 + k * 3, '#7f8ae6');
+      px(51, x + 1, top + 2 + k * 3, '#a6aef6');
+      px(51, x + 2, top + 1 + k * 3, '#98a2f2');
+    }
+  }
+  // 52: fern — feathery fronds
+  for (const [x0, dir] of [[8, -1], [8, 1], [7, -1], [9, 1]] as const) {
+    for (let y = 2; y < TILE; y++) {
+      const x = x0 + Math.round(dir * (15 - y) * 0.35);
+      px(52, Math.max(0, Math.min(15, x)), y, '#58963c');
+      if (y % 2 === 0) {
+        px(52, Math.max(0, Math.min(15, x + dir)), y, '#72b04e');
+        px(52, Math.max(0, Math.min(15, x - dir)), y + 1, '#64a244');
+      }
+    }
+  }
+  // 53: mushrooms — a red toadstool and a little brown one
+  for (let y = 10; y < TILE; y++) { px(53, 5, y, '#efe6d6'); px(53, 6, y, '#e2d8c6'); }
+  ctx.fillStyle = '#c8352a';
+  ctx.fillRect(TILE * 53 + 2, 8, 8, 2);
+  ctx.fillRect(TILE * 53 + 3, 7, 6, 1);
+  px(53, 4, 8, '#ffffff'); px(53, 7, 7, '#ffffff'); px(53, 8, 9, '#ffffff');
+  for (let y = 12; y < TILE; y++) px(53, 12, y, '#e8dcc8');
+  ctx.fillStyle = '#9a6a42';
+  ctx.fillRect(TILE * 53 + 10, 11, 5, 1);
+  ctx.fillRect(TILE * 53 + 11, 10, 3, 1);
+
+  drawWater(ctx, 0);
+
   const texture = new THREE.CanvasTexture(canvas);
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.NearestFilter;
@@ -442,6 +528,7 @@ export function createAtlas(): Atlas {
   texture.colorSpace = THREE.SRGBColorSpace;
 
   const W = TILE * TILE_COUNT;
+  let lastWaterStep = -1;
   return {
     canvas,
     texture,
@@ -460,6 +547,14 @@ export function createAtlas(): Atlas {
       ictx.imageSmoothingEnabled = false;
       ictx.drawImage(canvas, tile * TILE, 0, TILE, TILE, 0, 0, size, size);
       return c.toDataURL();
+    },
+    animate(time: number) {
+      // ~8 updates a second is plenty for calm water, and cheap (one 16px tile)
+      const step = Math.floor(time * 8);
+      if (step === lastWaterStep) return;
+      lastWaterStep = step;
+      drawWater(ctx, step / 8);
+      texture.needsUpdate = true;
     },
   };
 }

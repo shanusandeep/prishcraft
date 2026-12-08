@@ -115,7 +115,7 @@ export class UI {
           ['left click', 'break a block'],
           ['right click', 'place a block'],
           ['space', 'jump'],
-          ['1 – 0', 'pick a block'],
+          ['I · wheel', 'your blocks · switch block'],
           ['C', 'craft magical things'],
           ['E · F', 'talk to friends · fly'],
         ];
@@ -138,12 +138,7 @@ export class UI {
   select(index: number): void {
     this.selected = (index + this.slots.length) % this.slots.length;
     this.slots.forEach((s, i) => s.classList.toggle('selected', i === this.selected));
-    // on phones the hotbar scrolls horizontally — keep the selection in view
-    const hotbar = document.getElementById('hotbar')!;
-    if (!this.touch && hotbar.scrollWidth > hotbar.clientWidth) {
-      this.slots[this.selected].scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
-    }
-    if (this.lastState) this.updateSelChip(this.lastState);
+    if (this.lastState) this.updateSelChip(this.lastState, true);
   }
 
   selectedBlockId(): number {
@@ -171,12 +166,8 @@ export class UI {
 
   private lastState: GameState | null = null;
 
-  private updateSelChip(state: GameState): void {
+  private updateSelChip(state: GameState, pop = false): void {
     const chip = document.getElementById('sel-chip')!;
-    if (!this.touch) {
-      chip.hidden = true;
-      return;
-    }
     chip.hidden = false;
     const id = this.selectedBlockId();
     const def = BLOCKS[id];
@@ -190,6 +181,17 @@ export class UI {
     cnt.className = 'cnt';
     cnt.textContent = `×${have}`;
     chip.append(img, name, cnt);
+    if (!this.touch) {
+      const hint = document.createElement('span');
+      hint.className = 'hint';
+      hint.textContent = 'I';
+      chip.append(hint);
+    }
+    if (pop) {
+      chip.classList.remove('pop');
+      void chip.offsetWidth; // restart the little bounce
+      chip.classList.add('pop');
+    }
   }
 
   toggleAwards(open?: boolean): void {

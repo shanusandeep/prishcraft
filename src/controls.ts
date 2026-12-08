@@ -22,6 +22,7 @@ export class Controls {
   onCraft?: () => void;
   onEat?: () => void;
   onPatronus?: () => void;
+  onInventory?: () => void;
 
   private keys = new Set<string>();
 
@@ -35,6 +36,7 @@ export class Controls {
       if (e.code === 'KeyC') this.onCraft?.();
       if (e.code === 'KeyQ') this.onEat?.();
       if (e.code === 'KeyG') this.onPatronus?.();
+      if (e.code === 'KeyI' || e.code === 'KeyB') this.onInventory?.();
     });
     document.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());

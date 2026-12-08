@@ -2,7 +2,7 @@ import './style.css';
 import * as THREE from 'three';
 import { AIR, BLOCKS, WATER, VINE, CARROT, PUMPKIN, CHEST, CRYSTAL, TIMBER, LANTERN, BLOSSOM, BED, DOOR, DOOR_OPEN, isSolid } from './blocks';
 import { World } from './world';
-import { generateIsland, findSpawn, buildIslandPortal, floraPass, cropsPass, treasurePass, renovateVillage, findHamletSites, buildHamlet, villagePlots, burrowSpot, Gate } from './terrain';
+import { generateIsland, findSpawn, buildIslandPortal, floraPass, naturePass, cropsPass, treasurePass, renovateVillage, findHamletSites, buildHamlet, villagePlots, burrowSpot, Gate } from './terrain';
 import { Elf, Mermaid, findMermaidSpot } from './creatures';
 import {
   generateCastleRealm, CASTLE_GATE, CASTLE_SPAWN,
@@ -10,8 +10,10 @@ import {
 } from './castle';
 import { EnemyManager, EnemyKind, KINDS } from './enemies';
 import { LEVELS } from './levels';
-import { VoxelRenderer } from './mesher';
+import { VoxelRenderer, windTime } from './mesher';
 import { createAtlas } from './textures';
+import { Sky } from './sky';
+import { Ambient } from './nature';
 import { raycastVoxels } from './raycast';
 import { Player } from './player';
 import { Controls } from './controls';
@@ -39,62 +41,36 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 document.getElementById('app')!.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-// fog hides the edge of the streamed-in world (8 chunks = 128 blocks)
-scene.fog = new THREE.Fog(0xffe9f3, 55, 115);
 
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 400);
 
-// soft gradient sky dome (follows the camera, like a real sky)
-let dome: THREE.Mesh;
-{
-  const c = document.createElement('canvas');
-  c.width = 2;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#8ed0ff');
-  grad.addColorStop(0.55, '#cde9ff');
-  grad.addColorStop(1, '#ffe9f3');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 2, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  dome = new THREE.Mesh(
-    new THREE.SphereGeometry(300, 16, 12),
-    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false }),
-  );
-  scene.add(dome);
-}
-
-const hemi = new THREE.HemisphereLight(0xcfe8ff, 0xffe2c9, 0.95);
-scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff2dd, 0.9);
-sun.position.set(40, 70, 25);
-scene.add(sun);
-
-// drifting marshmallow clouds
+// soft, slow clouds — they take on the sky's warm colors through the day
 const clouds: Array<{ group: THREE.Group; speed: number }> = [];
-const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.92 });
+const cloudMat = new THREE.MeshLambertMaterial({ color: 0xfffaf2, transparent: true, opacity: 0.8, depthWrite: false });
 {
-  const mat = cloudMat;
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 14; i++) {
     const group = new THREE.Group();
-    const puffs = 2 + Math.floor(Math.random() * 2);
+    const puffs = 3 + Math.floor(Math.random() * 3);
     for (let p = 0; p < puffs; p++) {
-      const w = 4 + Math.random() * 5;
-      const puff = new THREE.Mesh(new THREE.BoxGeometry(w, 1.4, 3 + Math.random() * 3), mat);
-      puff.position.set(p * 2.5 - puffs, Math.random() * 0.6, (Math.random() - 0.5) * 2);
+      const w = 5 + Math.random() * 7;
+      const puff = new THREE.Mesh(new THREE.BoxGeometry(w, 0.9 + Math.random() * 0.8, 3 + Math.random() * 5), cloudMat);
+      puff.position.set(p * 3 - puffs * 1.5, Math.random() * 0.5, (Math.random() - 0.5) * 3);
       group.add(puff);
     }
     group.position.set(
       Math.random() * (ISLAND_SIZE + 120) - 60,
-      40 + Math.random() * 10,
+      48 + Math.random() * 8,
       Math.random() * (ISLAND_SIZE + 120) - 60,
     );
+    group.userData.noShadow = true;
     scene.add(group);
-    clouds.push({ group, speed: 0.4 + Math.random() * 0.5 });
+    clouds.push({ group, speed: 0.25 + Math.random() * 0.35 });
   }
 }
+
+// warm natural light: a moving sun and moon, soft shadows, golden hours
+const sky = new Sky(scene, renderer, cloudMat, isTouchDevice());
+const ambient = new Ambient(scene, isTouchDevice());
 
 // ---------- worlds & game state ----------
 
@@ -139,6 +115,7 @@ const nearGate = (x: number, z: number) =>
   Math.abs(x - islandGate.x) < 9 && Math.abs(z - islandGate.z) < 7;
 let spawn = findSpawn(island);
 floraPass(island, Math.round(3 * island.sizeX / 64), nearGate); // tufts + willows (old saves too)
+naturePass(island, nearGate); // wildflower drifts, ferns, mushrooms (old saves too)
 cropsPass(island, nearGate); // carrot & pumpkin fields
 treasurePass(island, spawn, nearGate); // spawn village + hidden chests
 if ((state.villageV ?? 0) < 3) {
@@ -155,7 +132,10 @@ let castle: World | null = null;
 if (saved?.castleWorld) {
   castle = new World();
   if (!decodeWorldInto(castle, saved.castleWorld)) castle = null;
-  if (castle) floraPass(castle, 2, avoidCastleFootprint);
+  if (castle) {
+    floraPass(castle, 2, avoidCastleFootprint);
+    naturePass(castle, avoidCastleFootprint);
+  }
 }
 
 function getCastle(): World {
@@ -163,6 +143,7 @@ function getCastle(): World {
     castle = new World();
     generateCastleRealm(castle, seed + 1);
     floraPass(castle, 2, avoidCastleFootprint);
+    naturePass(castle, avoidCastleFootprint);
   }
   if ((state.level ?? 1) >= 10) ensureShadowGate(castle);
   return castle;
@@ -871,20 +852,11 @@ const DAY_CYCLE = 480; // seconds for a full day
 let daylight = 1;
 let nudgedTonight = false;
 
-const fogDay = new THREE.Color(0xffe9f3);
-const fogNight = new THREE.Color(0x141733);
-const skyNightTint = new THREE.Color(0x2a2d5e);
-const skyDayTint = new THREE.Color(0xffffff);
-
 function applyDayNight(dt: number): void {
   timeOfDay = (timeOfDay + dt / DAY_CYCLE) % 1;
   daylight = Math.max(0, Math.min(1, Math.sin(timeOfDay * Math.PI * 2) * 1.6 + 0.45));
   if (state.where === 'shadow') daylight = Math.min(daylight, 0.12); // eternal dusk
-  sun.intensity = 0.12 + 0.78 * daylight;
-  hemi.intensity = 0.3 + 0.65 * daylight;
-  (scene.fog as THREE.Fog).color.lerpColors(fogNight, fogDay, daylight);
-  (dome.material as THREE.MeshBasicMaterial).color.lerpColors(skyNightTint, skyDayTint, daylight);
-  cloudMat.opacity = 0.92 * Math.max(0.12, daylight);
+  sky.update(timeOfDay, state.where);
 
   if (isNight() && !nudgedTonight) {
     nudgedTonight = true;
@@ -1599,6 +1571,10 @@ controls.onFly = toggleFly;
 controls.onCraft = () => ui.toggleCraft();
 controls.onEat = eatBest;
 controls.onPatronus = patronus;
+controls.onInventory = () => {
+  controls.unlock();
+  ui.toggleInventory();
+};
 ui.onEat = eat;
 ui.onPatronusChip = patronus;
 
@@ -1987,6 +1963,7 @@ ui.onReset = () => {
   islandGate = buildIslandPortal(island);
   spawn = findSpawn(island);
   floraPass(island, Math.round(3 * island.sizeX / 64), nearGate);
+  naturePass(island, nearGate);
   cropsPass(island, nearGate);
   treasurePass(island, spawn, nearGate);
   const mspot = findMermaidSpot(island);
@@ -2067,6 +2044,24 @@ camera.position.set(player.pos.x, player.pos.y + 4, player.pos.z + 6);
 
 const clock = new THREE.Clock();
 
+// characters, creatures and props cast soft shadows too (new ones appear
+// all the time, so sweep the scene now and then)
+let casterSweep = 0;
+function shadowCasters(dt: number): void {
+  casterSweep -= dt;
+  if (casterSweep > 0) return;
+  casterSweep = 1.5;
+  scene.traverse((obj) => {
+    if (obj.userData.noShadow) return;
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || mesh.userData.chunk || mesh.castShadow) return;
+    let hidden = false;
+    for (let o: THREE.Object3D | null = obj; o; o = o.parent) if (o.userData.noShadow) hidden = true;
+    if (hidden || !(mesh.material instanceof THREE.MeshLambertMaterial)) return;
+    mesh.castShadow = true;
+  });
+}
+
 function frame(): void {
   const dt = Math.min(clock.getDelta(), 0.05);
 
@@ -2110,7 +2105,6 @@ function frame(): void {
   elf.update(dt, world, player.pos, state.elfMode ?? 'follow');
 
   voxels.update(player.pos.x, player.pos.z, 3); // stream the world in around the player
-  dome.position.copy(camera.position); // the sky travels with you
 
   checkWillowWhomp(dt);
   updateCampaign(dt);
@@ -2124,6 +2118,11 @@ function frame(): void {
   checkPortals();
   portalSparkle(dt);
   updateCamera(dt);
+  sky.follow(camera.position, player.pos);
+  windTime.value += dt;
+  atlas.animate(windTime.value);
+  ambient.update(dt, world, player.pos, daylight, state.where !== 'shadow');
+  shadowCasters(dt);
 
   const hit = targetBlock();
   highlight.visible = !!hit;
@@ -2164,6 +2163,7 @@ window.addEventListener('resize', () => {
   islandNpcs: () => islandNpcs,
   get islandGate() { return islandGate; },
   get seed() { return seed; },
+  sky, ambient, renderer, scene,
   net, hostRoom, joinRoom,
   leaveRoom: () => net.leave(),
   remotePlayers: () => remotePlayers,

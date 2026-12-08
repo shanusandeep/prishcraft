@@ -1,5 +1,5 @@
 import { World, HEIGHT } from './world';
-import { AIR, WATER, CRYSTAL as CRYSTAL_ID, LANTERN as LANTERN_ID, BRICK, WILDGRASS, VINE, CARROT, PUMPKIN, BUSH, SNOW, CHEST, TIMBER as TIMBER_ID, ROOF, PLANK, BED, PAINTING, CHAIR, FEAST, TOILET, SINK, SHOWER, DOOR, DESK, CARPET as CARPET_B, FAN } from './blocks';
+import { AIR, WATER, CRYSTAL as CRYSTAL_ID, LANTERN as LANTERN_ID, BRICK, WILDGRASS, VINE, CARROT, PUMPKIN, BUSH, SNOW, CHEST, TIMBER as TIMBER_ID, ROOF, PLANK, BED, PAINTING, CHAIR, FEAST, TOILET, SINK, SHOWER, DOOR, DESK, CARPET as CARPET_B, FAN, POPPY, DAISY, BLUEBELL, FERN, MUSHROOM } from './blocks';
 
 const CARPET = CARPET_B;
 
@@ -230,6 +230,74 @@ export function floraPass(
     if (world.get(x, h, z) === WILDGRASS) world.set(x, h, z, AIR);
     plantWillow(world, x, z, world.surfaceY(x, z));
     planted++;
+  }
+}
+
+/**
+ * Wild nature: drifts of wildflowers (each patch mostly one kind, like real
+ * meadows), ferns around tree trunks, and mushrooms in the shade of canopies.
+ * Runs once per world (old saves too); a fern anywhere means it's done.
+ */
+export function naturePass(world: World, avoid: (x: number, z: number) => boolean): void {
+  if (world.data.includes(FERN)) return;
+  const S = world.sizeX;
+  const lattice = (gx: number, gz: number, salt: number) => {
+    let h = Math.imul(gx * 73856093 ^ gz * 19349663 ^ salt * 83492791, 0x27d4eb2d);
+    h ^= h >>> 15;
+    return ((h >>> 0) % 1000) / 1000;
+  };
+  // smooth blobby patches (value noise), so drifts have organic edges
+  const cell = (x: number, z: number, scale: number, salt: number) => {
+    const fx = x / scale, fz = z / scale;
+    const gx = Math.floor(fx), gz = Math.floor(fz);
+    const ux = fx - gx, uz = fz - gz;
+    const sx = ux * ux * (3 - 2 * ux), sz = uz * uz * (3 - 2 * uz);
+    const a = lattice(gx, gz, salt), b = lattice(gx + 1, gz, salt);
+    const c = lattice(gx, gz + 1, salt), d = lattice(gx + 1, gz + 1, salt);
+    return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+  };
+  const flowers = [POPPY, DAISY, BLUEBELL];
+
+  for (let x = 2; x < S - 2; x++) {
+    for (let z = 2; z < S - 2; z++) {
+      // look down through any canopy to the real ground
+      let y = HEIGHT - 1;
+      let shaded = false;
+      for (; y > 0; y--) {
+        const id = world.get(x, y, z);
+        if (id === AIR || id === VINE) continue;
+        if (id === LEAF) { shaded = true; continue; }
+        break;
+      }
+      if (y <= WATER_Y || y >= HEIGHT - 2) continue;
+      const ground = world.get(x, y, z);
+      // the surface may be a grass tuft standing on meadow
+      const onTuft = ground === WILDGRASS && world.get(x, y - 1, z) === MEADOW;
+      if (ground !== MEADOW && !onTuft) continue;
+      const py = onTuft ? y : y + 1;
+      if (!onTuft && world.get(x, py, z) !== AIR) continue;
+      if (avoid(x, z)) continue;
+
+      let nearTrunk = false;
+      for (let dx = -2; dx <= 2 && !nearTrunk; dx++) {
+        for (let dz = -2; dz <= 2 && !nearTrunk; dz++) {
+          if (world.get(x + dx, py, z + dz) === TIMBER) nearTrunk = true;
+        }
+      }
+
+      const r = Math.random();
+      let plant = 0;
+      if (shaded) {
+        if (r < 0.07) plant = MUSHROOM;
+        else if (r < (nearTrunk ? 0.4 : 0.18)) plant = FERN;
+      } else {
+        const patch = cell(x, z, 7, 1);
+        if (patch > 0.68 && r < 0.32) plant = flowers[Math.min(2, Math.floor(cell(x, z, 11, 2) * 3))];
+        else if (r < 0.006) plant = flowers[Math.floor(Math.random() * 3)];
+        else if (nearTrunk && r < 0.05) plant = FERN;
+      }
+      if (plant) world.set(x, py, z, plant);
+    }
   }
 }
 
